@@ -51,56 +51,32 @@ class FsStore {
   }
 }
 
-// Netlify Blobs store
-class BlobsStore {
-  private store: any | null = null;
-  private initialized = false;
-  async init() {
-    if (this.initialized) return;
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const mod = await import("@netlify/blobs");
-      // @ts-expect-error runtime provided module types
-      this.store = mod.getStore({ name: "content", consistency: "strong" });
-      this.initialized = true;
-    } catch {
-      this.store = null;
-      this.initialized = true;
-    }
-  }
+// Simple in-memory store for production (Netlify Functions are stateless)
+class MemoryStore {
+  private data: ContentShape = { ...DEFAULT_DATA };
+  
   async read(): Promise<ContentShape> {
-    await this.init();
-    if (!this.store) return DEFAULT_DATA;
-    try {
-      const raw = await this.store.get("content.json");
-      if (!raw) return DEFAULT_DATA;
-      const json = JSON.parse(String(raw));
-      return { blogs: Array.isArray(json.blogs) ? json.blogs : [], instagram: Array.isArray(json.instagram) ? json.instagram : [] };
-    } catch {
-      return DEFAULT_DATA;
-    }
+    return this.data;
   }
+  
   async write(data: ContentShape): Promise<void> {
-    await this.init();
-    if (!this.store) return;
-    await this.store.set("content.json", JSON.stringify(data));
+    this.data = data;
   }
 }
 
 const fsStore = new FsStore();
-const blobsStore = new BlobsStore();
+const memoryStore = new MemoryStore();
 
 export async function getContent(): Promise<ContentShape> {
   if (process.env.NETLIFY) {
-    const data = await blobsStore.read();
-    if (data) return data;
+    return memoryStore.read();
   }
   return fsStore.read();
 }
 
 export async function setContent(data: ContentShape): Promise<void> {
   if (process.env.NETLIFY) {
-    await blobsStore.write(data);
+    await memoryStore.write(data);
     return;
   }
   fsStore.write(data);
